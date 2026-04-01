@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Mini GIS Web App</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+
+<style>
+body {
+  margin: 0;
+  font-family: Arial;
+}
+
+/* ================= NAVBAR ================= */
+#navbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 55px;
+  background: #007bff;
+  display: flex;
+  align-items: center;
+  padding: 5px 10px;
+  z-index: 1000;
+  gap: 10px;
+  color: white;
+}
+
+#navbar .logo {
+  font-weight: bold;
+  margin-right: 10px;
+}
+
+#navbar input {
+  flex: 1;
+  padding: 6px;
+  border: none;
+  border-radius: 5px;
+}
+
+#navbar button {
+  width: 120px;
+  background: white;
+  color: #007bff;
+  border-radius: 5px;
+  border: none;
+  cursor: pointer;
+}
+
+#navbar button:hover {
+  background: #e6e6e6;
+}
+
+/* ================= MAP ================= */
+#map {
+  height: 100vh;
+  width: 70%;
+  float: left;
+  margin-top: 55px;
+}
+
+/* ================= SIDEBAR ================= */
+#sidebar {
+  width: 30%;
+  height: 100vh;
+  float: right;
+  overflow-y: auto;
+  padding: 15px;
+  box-sizing: border-box;
+  background: #f4f8ff;
+  margin-top: 55px;
+}
+
+.section {
+  background: white;
+  padding: 10px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  box-shadow: 0 0 5px rgba(0,0,0,0.1);
+}
+
+input {
+  width: 100%;
+  padding: 6px;
+  margin: 5px 0;
+}
+
+button {
+  width: 100%;
+  padding: 8px;
+  background: #007bff;
+  color: white;
+  border: none;
+  margin-top: 5px;
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+button:hover {
+  background: #0056b3;
+}
+
+h3 {
+  margin: 5px 0;
+}
+</style>
+</head>
+
+<body>
+
+<!-- ================= NAVBAR ================= -->
+<div id="navbar">
+  <div class="logo">Mini GIS</div>
+  <input id="searchNameInput" placeholder="Search commune..." />
+  <button onclick="searchCommune()">Search</button>
+</div>
+
+<!-- ================= MAP ================= -->
+<div id="map"></div>
+
+<!-- ================= SIDEBAR ================= -->
+<div id="sidebar">
+
+<div class="section">
+<h3>Create Commune</h3>
+<input id="idInput" placeholder="ID">
+<input id="nameInput" placeholder="Name">
+<input id="populationInput" placeholder="Population">
+<input id="geometryInput" placeholder="lon,lat">
+<button onclick="createCommune()">Create</button>
+</div>
+
+<div class="section">
+<h3>Update Commune</h3>
+<input id="updateIDInput" placeholder="ID">
+<input id="updatePopulationInput" placeholder="New Population">
+<button onclick="updateCommune()">Update</button>
+</div>
+
+<div class="section">
+<h3>Delete Commune</h3>
+<input id="deleteIDInput" placeholder="ID">
+<button onclick="deleteCommune()">Delete</button>
+</div>
+
+<div class="section">
+<h3>Spatial Queries</h3>
+<button onclick="bboxQuery()">Within BBOX</button>
+<button onclick="bufferQuery()">Buffer</button>
+<button onclick="areaFilter()">Filter by Area</button>
+<button onclick="toggleLayer()">Show/Hide Layer</button>
+</div>
+
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+
+// ================= MAP =================
+var map = L.map('map').setView([36.7, 3.2], 6);
+
+// OSM
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+attribution: "OSM"
+}).addTo(map);
+
+// scale
+L.control.scale().addTo(map);
+
+// ================= WMS =================
+var wmsLayer = L.tileLayer.wms("http://localhost:8080/geoserver/ne/wms", {
+layers: "ne:communes",
+format: "image/png",
+transparent: true
+}).addTo(map);
+
+// result layer
+var resultLayer;
+
+// ================= TOGGLE =================
+function toggleLayer(){
+if(map.hasLayer(wmsLayer)) map.removeLayer(wmsLayer);
+else map.addLayer(wmsLayer);
+}
+
+// ================= SHOW RESULT =================
+function showResult(data){
+if(resultLayer) map.removeLayer(resultLayer);
+
+resultLayer = L.geoJSON(data).addTo(map);
+map.fitBounds(resultLayer.getBounds());
+}
+
+// ================= BBOX =================
+function bboxQuery(){
+let b = map.getBounds();
+let bbox = `${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}`;
+
+fetch(`http://localhost:8080/geoserver/ne/wfs?service=WFS&request=GetFeature&typeName=ne:communes&bbox=${bbox}&outputFormat=application/json`)
+.then(r=>r.json())
+.then(showResult);
+}
+
+// ================= BUFFER =================
+function bufferQuery(){
+let c = map.getCenter();
+
+fetch(`http://localhost:8080/geoserver/ne/wfs?service=WFS&request=GetFeature&typeName=ne:communes&CQL_FILTER=DWITHIN(the_geom,POINT(${c.lng} ${c.lat}),0.5,meters)&outputFormat=application/json`)
+.then(r=>r.json())
+.then(showResult);
+}
+
+// ================= AREA =================
+function areaFilter(){
+fetch(`http://localhost:8080/geoserver/ne/wfs?service=WFS&request=GetFeature&typeName=ne:communes&CQL_FILTER=population>10000&outputFormat=application/json`)
+.then(r=>r.json())
+.then(showResult);
+}
+
+// ================= SEARCH (NAVBAR) =================
+function searchCommune(){
+let name = document.getElementById("searchNameInput").value;
+
+fetch(`http://localhost:8080/geoserver/ne/wfs?service=WFS&request=GetFeature&typeName=ne:communes&CQL_FILTER=name='${name}'&outputFormat=application/json`)
+.then(r=>r.json())
+.then(showResult);
+}
+
+// ================= CREATE =================
+function createCommune(){
+let id = document.getElementById("idInput").value;
+let name = document.getElementById("nameInput").value;
+let pop = document.getElementById("populationInput").value;
+let geom = document.getElementById("geometryInput").value;
+
+let xml = `
+<wfs:Transaction service="WFS" version="1.1.0"
+xmlns:wfs="http://www.opengis.net/wfs"
+xmlns:gml="http://www.opengis.net/gml"
+xmlns:ne="http://www.naturalearthdata.com">
+
+<wfs:Insert>
+<ne:communes>
+<ne:id>${id}</ne:id>
+<ne:name>${name}</ne:name>
+<ne:population>${pop}</ne:population>
+<ne:the_geom>
+<gml:Point srsName="EPSG:4326">
+<gml:coordinates>${geom}</gml:coordinates>
+</gml:Point>
+</ne:the_geom>
+</ne:communes>
+</wfs:Insert>
+
+</wfs:Transaction>`;
+
+send(xml);
+}
+
+// ================= UPDATE =================
+function updateCommune(){
+let id = document.getElementById("updateIDInput").value;
+let pop = document.getElementById("updatePopulationInput").value;
+
+let xml = `
+<wfs:Transaction service="WFS" version="1.1.0"
+xmlns:wfs="http://www.opengis.net/wfs"
+xmlns:ogc="http://www.opengis.net/ogc"
+xmlns:ne="http://www.naturalearthdata.com">
+
+<wfs:Update typeName="ne:communes">
+<wfs:Property>
+<wfs:Name>population</wfs:Name>
+<wfs:Value>${pop}</wfs:Value>
+</wfs:Property>
+
+<ogc:Filter>
+<ogc:PropertyIsEqualTo>
+<ogc:PropertyName>id</ogc:PropertyName>
+<ogc:Literal>${id}</ogc:Literal>
+</ogc:PropertyIsEqualTo>
+</ogc:Filter>
+</wfs:Update>
+
+</wfs:Transaction>`;
+
+send(xml);
+}
+
+// ================= DELETE =================
+function deleteCommune(){
+let id = document.getElementById("deleteIDInput").value;
+
+let xml = `
+<wfs:Transaction service="WFS" version="1.1.0"
+xmlns:wfs="http://www.opengis.net/wfs"
+xmlns:ogc="http://www.opengis.net/ogc"
+xmlns:ne="http://www.naturalearthdata.com">
+
+<wfs:Delete typeName="ne:communes">
+<ogc:Filter>
+<ogc:PropertyIsEqualTo>
+<ogc:PropertyName>id</ogc:PropertyName>
+<ogc:Literal>${id}</ogc:Literal>
+</ogc:PropertyIsEqualTo>
+</ogc:Filter>
+</wfs:Delete>
+
+</wfs:Transaction>`;
+
+send(xml);
+}
+
+// ================= SEND =================
+function send(xml){
+fetch("http://localhost:8080/geoserver/ne/wfs",{
+method:"POST",
+headers:{"Content-Type":"text/xml"},
+body: xml
+})
+.then(()=>alert("Operation done!"));
+}
+
+</script>
+
+</body>
+</html>

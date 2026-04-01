@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta content="width=device-width, initial-scale=1.0" />
+  <title>Ma Carte Leaflet avec Couche</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    #map {
+      height: 600px;
+      width: 60%;
+      float: left;
+    }
+    #sidebar {
+      height: 600px;
+      width: 40%;
+      float: right;
+      padding: 20px;
+      box-sizing: border-box;
+      overflow-y: auto;
+    }
+    #attributes {
+      margin-bottom: 10px;
+      width: 100%;
+    }
+    button {
+      display: block;
+      width: 100%;
+      margin-bottom: 5px;
+      padding: 8px;
+      background-color: #4CAF50;
+      color: white;
+      border: none;
+      cursor: pointer;
+    }
+    input {
+      width: 100%;
+      padding: 8px;
+      margin-bottom: 10px;
+      box-sizing: border-box;
+    }
+    .section {
+      margin-bottom: 20px;
+      padding: 10px;
+      background-color: #f9f9f9;
+      border-radius: 5px;
+    }
+    #status {
+      padding: 10px;
+      margin-top: 10px;
+      background-color: #f0f0f0;
+      border-radius: 5px;
+    }
+    .error {
+      color: red;
+      background-color: #ffeeee;
+    }
+    .success {
+      color: green;
+      background-color: #eeffee;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="sidebar">
+    <div class="section">
+      <h3>Server Connection</h3>
+      <label for="serverUrl">GeoServer URL:</label>
+      <input type="text" id="serverUrl" value="http://localhost:8080/geoserver" />
+      <label for="workspace">Workspace:</label>
+      <input type="text" id="workspace" value="ne" />
+      <button onclick="testConnection()">Test Connection</button>
+      <div id="status"></div>
+    </div>
+
+    <div class="section">
+      <h3>Create</h3>
+      <label for="idInput">ID: </label>
+      <input type="text" id="idInput" />
+      <label for="nameInput">Name: </label>
+      <input type="text" id="nameInput" />
+      <label for="populationInput">Population: </label>
+      <input type="text" id="populationInput" />
+      <label for="geometryInput">Geometry (lon,lat): </label>
+      <input type="text" id="geometryInput" placeholder="e.g., 2.349014,48.864716" />
+      <button onclick="createCommune()">Create Commune</button>
+    </div>
+
+    <div class="section">
+      <h3>Update</h3>
+      <label for="updateIDInput">ID: </label>
+      <input type="text" id="updateIDInput" />
+      <label for="updatePopulationInput">New Population: </label>
+      <input type="text" id="updatePopulationInput" />
+      <button onclick="updateCommune()">Update Commune</button>
+    </div>
+
+    <div class="section">
+      <h3>Delete</h3>
+      <label for="deleteIDInput">ID: </label>
+      <input type="text" id="deleteIDInput" />
+      <button onclick="deleteCommune()">Delete Commune</button>
+    </div>
+
+    <div class="section">
+      <h3>Search Commune</h3>
+      <label for="searchNameInput">Commune Name:</label>
+      <input type="text" id="searchNameInput" placeholder="e.g., Paris">
+      <button onclick="searchCommune()">Search</button>
+      <div id="searchResults"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script>
+    // Get the server URL and workspace from the inputs
+    function getServerInfo() {
+      const serverUrl = document.getElementById('serverUrl').value.trim();
+      const workspace = document.getElementById('workspace').value.trim();
+      return {
+        serverUrl,
+        workspace,
+        wfsUrl: `${serverUrl}/${workspace}/wfs`,
+        wmsUrl: `${serverUrl}/${workspace}/wms`
+      };
+    }
+
+    // Initialize map with default settings
+    const serverInfo = getServerInfo();
+    var map = L.map('map').setView([46.603354, 1.888334], 6); // Center on France
+    
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap contributors'
+    }).addTo(map);
+
+    var wmsLayer;
+    
+    // Function to update the WMS layer with the current server info
+    function updateWmsLayer() {
+      const info = getServerInfo();
+      
+      if (wmsLayer) {
+        map.removeLayer(wmsLayer);
+      }
+      
+      wmsLayer = L.tileLayer.wms(info.wmsUrl, {
+        layers: `${info.workspace}:communes`,
+        format: 'image/png',
+        transparent: true,
+        version: '1.1.1',
+        cache_date: new Date().getTime()
+      }).addTo(map);
+    }
+    
+    // Initialize the WMS layer
+    updateWmsLayer();
+
+    // Test the connection to the GeoServer
+    function testConnection() {
+      const info = getServerInfo();
+      const statusDiv = document.getElementById('status');
+      statusDiv.className = '';
+      statusDiv.textContent = 'Testing connection...';
+      
+      // Try to get WMS capabilities to check if GeoServer is available
+      fetch(`${info.wmsUrl}?service=WMS&version=1.1.1&request=GetCapabilities`, {
+        method: 'GET',
+        mode: 'cors', // Enable CORS
+      })
+      .then(response => {
+        if (!response.ok) {
+          throw new Error(`Server responded with status: ${response.status}`);
+        }
+        return response.text();
+      })
+      .then(data => {
+        if (data.includes('WMS_Capabilities')) {
+          statusDiv.textContent = 'Connection successful!';
+          statusDiv.className = 'success';
+          updateWmsLayer();
+        } else {
+          statusDiv.textContent = 'Invalid WMS response';
+          statusDiv.className = 'error';
+        }
+      })
+      .catch(error => {
+        console.error('Connection error:', error);
+        statusDiv.textContent = `Connection failed: ${error.message}. Make sure GeoServer is running and CORS is enabled.`;
+        statusDiv.className = 'error';
+      });
+    }
+
+    // For debugging and notifications
+    function showNotification(message, isError = false) {
+      const div = document.createElement('div');
+      div.textContent = message;
+      div.style.padding = '10px';
+      div.style.marginTop = '10px';
+      div.style.backgroundColor = isError ? '#ffdddd' : '#ddffdd';
+      div.style.border = `1px solid ${isError ? '#ff6666' : '#66ff66'}`;
+      
+      const resultsDiv = document.getElementById('searchResults');
+      resultsDiv.innerHTML = '';
+      resultsDiv.appendChild(div);
+    }
+
+    // Refresh the WMS layer after operations
+    function refreshWmsLayer() {
+      const info = getServerInfo();
+      
+      if (wmsLayer) {
+        map.removeLayer(wmsLayer);
+      }
+      
+      wmsLayer = L.tileLayer.wms(info.wmsUrl, {
+        layers: `${info.workspace}:communes`,
+        format: 'image/png',
+        transparent: true,
+        version: '1.1.1',
+        cache_date: new Date().getTime() // Add cache buster
+      }).addTo(map);
+    }
+
+    function createCommune() {
+      const info = getServerInfo();
+      var newID = document.getElementById('idInput').value;
+      var nameValue = document.getElementById('nameInput').value;
+      var populationValue = document.getElementById('populationInput').value;
+      var geometryValue = document.getElementById('geometryInput').value;
+      
+      if (!newID || !nameValue || !populationValue || !geometryValue) {
+        showNotification("All fields are required", true);
+        return;
+      }
+
+      var xmlRequest = `<?xml version="1.0" encoding="UTF-8"?>
+        <wfs:Transaction service="WFS" version="1.1.0"
+         xmlns:wfs="http://www.opengis.net/wfs"
+         xmlns:${info.workspace}="https://www.naturalearthdata.com"
+         xmlns:gml="http://www.opengis.net/gml"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://www.opengis.net/wfs
+         http://schemas.opengis.net/wfs/1.1.0/wfs.xsd">
+          <wfs:Insert>
+            <${info.workspace}:communes>
+              <${info.workspace}:id>${newID}</${info.workspace}:id>
+              <${info.workspace}:name>${nameValue}</${info.workspace}:name>
+              <${info.workspace}:population>${populationValue}</${info.workspace}:population>
+              <${info.workspace}:the_geom>
+                <gml:Point srsName="EPSG:4326">
+                  <gml:coordinates>${geometryValue}</gml:coordinates>
+                </gml:Point>
+              </${info.workspace}:the_geom>
+            </${info.workspace}:communes>
+          </wfs:Insert>
+        </wfs:Transaction>`;
+      
+      console.log("Sending WFS request:", xmlRequest);
+      console.log("To URL:", info.wfsUrl);
+      
+      fetch(info.wfsUrl, {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/xml',
+          'Accept': 'application/xml'
+        },
+        mode: 'cors', // Enable CORS
+        credentials: 'same-origin', // Include cookies for same-origin requests
+        body: xmlRequest
+      })
+      .then(response => {
+        console.log("Response status:", response.status);
+        console.log("Response headers:", [...response.headers.entries()]);
+        
+        if (!response.ok) {
+          return response.text().then(text => {
+            throw new Error(`HTTP error ${response.status}: ${text}`);
+          });
+        }
+        return response.text();
+      })
+      .then(data => {
+        console.log('Response data:', data);
+        
+        // Check if the response indicates success
+        if (data.includes('wfs:TransactionResponse') && data.includes('wfs:SUCCESS')) {
+          showNotification(`Commune ${nameValue} created successfully`);
+          refreshWmsLayer();
+          
+          // Clear input fields
+          document.getElementById('idInput').value = '';
+          document.getElementById('nameInput').value = '';
+          document.getElementById('populationInput').value = '';
+          document.getElementById('geometryInput').value = '';
+        } else {
+          showNotification(`Unexpected response format: ${data}`, true);
+        }
+      })
+      .catch(error => {
+        console.error('Error creating commune:', error);
+        showNotification(`Error creating commune: ${error.message}`, true);
+      });
+    }
+
+    function updateCommune() {
+      const info = getServerInfo();
+      var idValue = document.getElementById('updateIDInput').value;
+      var populationValue = document.getElementById('updatePopulationInput').value;
+      
+      if (!idValue || !populationValue) {
+        showNotification("ID and new population are required", true);
+        return;
+      }
+  
+      var xmlRequest = `<?xml version="1.0" encoding="UTF-8"?>
+        <wfs:Transaction service="WFS" version="1.1.0"
+         xmlns:wfs="http://www.opengis.net/wfs"
+         xmlns:ogc="http://www.opengis.net/ogc"
+         xmlns:${info.workspace}="https://www.naturalearthdata.com">
+          <wfs:Update typeName="${info.workspace}:communes">
+            <wfs:Property>
+              <wfs:Name>population</wfs:Name>
+              <wfs:Value>${populationValue}</wfs:Value>
+            </wfs:Property>
+            <ogc:Filter>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>id</ogc:PropertyName>
+                <ogc:Literal>${idValue}</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+            </ogc:Filter>
+          </wfs:Update>
+        </wfs:Transaction>`;
+  
+      fetch(info.wfsUrl, {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/xml',
+          'Accept': 'application/xml'
+        },
+        mode: 'cors',
+        body: xmlRequest
+      })
+      .then(response => {
+        if (!response.ok) {
+          return response.text().then(text => {
+            throw new Error(`HTTP error ${response.status}: ${text}`);
+          });
+        }
+        return response.text();
+      })
+      .then(data => {
+        console.log('Update response:', data);
+        
+        if (data.includes('wfs:SUCCESS')) {
+          showNotification(`Commune with ID ${idValue} updated successfully`);
+          refreshWmsLayer();
+          
+          // Clear input fields
+          document.getElementById('updateIDInput').value = '';
+          document.getElementById('updatePopulationInput').value = '';
+        } else {
+          showNotification(`Unexpected response: ${data}`, true);
+        }
+      })
+      .catch(error => {
+        console.error('Error updating commune:', error);
+        showNotification(`Error updating commune: ${error.message}`, true);
+      });
+    }
+
+    function deleteCommune() {
+      const info = getServerInfo();
+      var idValue = document.getElementById('deleteIDInput').value;
+      
+      if (!idValue) {
+        showNotification("ID is required", true);
+        return;
+      }
+  
+      var xmlRequest = `<?xml version="1.0" encoding="UTF-8"?>
+        <wfs:Transaction service="WFS" version="1.1.0"
+         xmlns:wfs="http://www.opengis.net/wfs"
+         xmlns:ogc="http://www.opengis.net/ogc"
+         xmlns:${info.workspace}="https://www.naturalearthdata.com">
+          <wfs:Delete typeName="${info.workspace}:communes">
+            <ogc:Filter>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>id</ogc:PropertyName>
+                <ogc:Literal>${idValue}</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+            </ogc:Filter>
+          </wfs:Delete>
+        </wfs:Transaction>`;
+  
+      fetch(info.wfsUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/xml',
+          'Accept': 'application/xml'
+        },
+        mode: 'cors',
+        body: xmlRequest
+      })
+      .then(response => {
+        if (!response.ok) {
+          return response.text().then(text => {
+            throw new Error(`HTTP error ${response.status}: ${text}`);
+          });
+        }
+        return response.text();
+      })
+      .then(data => {
+        console.log('Delete response:', data);
+        
+        if (data.includes('wfs:SUCCESS')) {
+          showNotification(`Commune with ID ${idValue} deleted successfully`);
+          refreshWmsLayer();
+          
+          // Clear input field
+          document.getElementById('deleteIDInput').value = '';
+        } else {
+          showNotification(`Unexpected response: ${data}`, true);
+        }
+      })
+      .catch(error => {
+        console.error('Error deleting feature:', error);
+        showNotification(`Error deleting commune: ${error.message}`, true);
+      });
+    }
+
+    function searchCommune() {
+      const info = getServerInfo();
+      var nameValue = document.getElementById('searchNameInput').value;
+      
+      if (!nameValue) {
+        showNotification("Commune name is required", true);
+        return;
+      }
+    
+      var request = `<?xml version="1.0" encoding="UTF-8"?>
+        <wfs:GetFeature service="WFS" version="1.1.0"
+         xmlns:wfs="http://www.opengis.net/wfs"
+         xmlns:ogc="http://www.opengis.net/ogc"
+         xmlns:gml="http://www.opengis.net/gml"
+         xmlns:${info.workspace}="https://www.naturalearthdata.com">
+          <wfs:Query typeName="${info.workspace}:communes">
+            <ogc:Filter>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>name</ogc:PropertyName>
+                <ogc:Literal>${nameValue}</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+            </ogc:Filter>
+          </wfs:Query>
+        </wfs:GetFeature>`;
+    
+      fetch(info.wfsUrl, {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/xml',
+          'Accept': 'application/xml'
+        },
+        mode: 'cors',
+        body: request
+      })
+      .then(response => {
+        if (!response.ok) {
+          return response.text().then(text => {
+            throw new Error(`HTTP error ${response.status}: ${text}`);
+          });
+        }
+        return response.text();
+      })
+      .then(data => {
+        console.log('Search results:', data);
+    
+        var parser = new DOMParser();
+        var xmlDoc = parser.parseFromString(data, "text/xml");
+    
+        // Try different possible tags for coordinates
+        var posList = xmlDoc.getElementsByTagName("gml:pos");
+        var coordinates = xmlDoc.getElementsByTagName("gml:coordinates");
+        
+        // Check if we have results
+        if ((posList && posList.length > 0) || (coordinates && coordinates.length > 0)) {
+          let lat, lon;
+          
+          if (posList && posList.length > 0) {
+            var coords = posList[0].textContent.trim().split(" ");
+            lat = parseFloat(coords[1]);
+            lon = parseFloat(coords[0]);
+          } else if (coordinates && coordinates.length > 0) {
+            var coords = coordinates[0].textContent.trim().split(",");
+            lon = parseFloat(coords[0]);
+            lat = parseFloat(coords[1]);
+          }
+    
+          // Remove previous markers
+          map.eachLayer(function (layer) {
+            if (layer instanceof L.Marker) {
+              map.removeLayer(layer);
+            }
+          });
+    
+          // Add new marker and zoom
+          L.marker([lat, lon])
+            .addTo(map)
+            .bindPopup("Commune: " + nameValue)
+            .openPopup();
+          map.setView([lat, lon], 10);
+          
+          showNotification(`Found commune: ${nameValue}`);
+        } else {
+          showNotification(`Commune '${nameValue}' not found!`, true);
+        }
+      })
+      .catch(error => {
+        console.error('Error searching:', error);
+        showNotification(`Error searching for commune: ${error.message}`, true);
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Web GIS - Commune Manager</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    #map { height: 600px; width: 60%; float: left; }
+    #sidebar {
+      height: 600px;
+      width: 40%;
+      float: right;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+    input, button { width: 100%; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="sidebar">
+    <h3>Create</h3>
+    <input type="text" id="idInput" placeholder="ID" />
+    <input type="text" id="nameInput" placeholder="Name" />
+    <input type="text" id="populationInput" placeholder="Population" />
+    <input type="text" id="geometryInput" placeholder="Geometry (lon,lat)" />
+    <button onclick="createCommune()">Create Commune</button>
+
+    <h3>Update</h3>
+    <input type="text" id="updateIDInput" placeholder="Commune ID to update" />
+    <input type="text" id="updatePopulationInput" placeholder="New Population" />
+    <button onclick="updateCommune()">Update Commune</button>
+
+    <h3>Delete</h3>
+    <input type="text" id="deleteIDInput" placeholder="Commune ID to delete" />
+    <button onclick="deleteCommune()">Delete Commune</button>
+
+    <h3>Search</h3>
+    <input type="text" id="searchNameInput" placeholder="Commune Name" />
+    <button onclick="searchCommune()">Search Commune</button>
+  </div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script>
+    const map = L.map('map').setView([34.0, 9.0], 6);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap contributors'
+    }).addTo(map);
+
+    L.tileLayer.wms('http://localhost:8080/geoserver/h_project/wms', {
+      layers: 'h_project:communes',
+      format: 'image/png',
+      transparent: true
+    }).addTo(map);
+
+    function createCommune() {
+      const id = document.getElementById('idInput').value;
+      const name = document.getElementById('nameInput').value;
+      const population = document.getElementById('populationInput').value;
+      const geometry = document.getElementById('geometryInput').value;
+      const coords = geometry.split(',').map(Number);
+      
+
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<wfs:Transaction service="WFS" version="1.1.0"
+ xmlns:wfs="http://www.opengis.net/wfs"
+ xmlns:h_project="http://h_project.org"
+ xmlns:gml="http://www.opengis.net/gml"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.opengis.net/wfs http://schemas.opengis.net/wfs/1.1.0/wfs.xsd">
+  <wfs:Insert>
+    <h_project:communes>
+      <h_project:id>${id}</h_project:id>
+      <h_project:name>${name}</h_project:name>
+      <h_project:population>${population}</h_project:population>
+      <h_project:the_geom>
+        <gml:Point srsName="EPSG:4326">
+          <gml:coordinates>${coords[0]},${coords[1]}</gml:coordinates>
+        </gml:Point>
+      </h_project:the_geom>
+    </h_project:communes>
+  </wfs:Insert>
+</wfs:Transaction>`;
+
+      fetch('http://localhost:8080/geoserver/h_project/wfs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/xml' },
+        body: xml
+      })
+      .then(res => res.text())
+      .then(data => console.log('Commune created:', data))
+      .catch(err => console.error('Error creating commune:', err));
+    }
+
+    function updateCommune() {
+      
+      const id = document.getElementById('updateIDInput').value;
+      const population = document.getElementById('updatePopulationInput').value;
+
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<wfs:Transaction service="WFS" version="1.1.0"
+ xmlns:wfs="http://www.opengis.net/wfs"
+ xmlns:ogc="http://www.opengis.net/ogc"
+ xmlns:h_project="http://h_project.org">
+  <wfs:Update typeName="h_project:communes">
+    <wfs:Property>
+      <wfs:Name>population</wfs:Name>
+      <wfs:Value>${population}</wfs:Value>
+    </wfs:Property>
+    <ogc:Filter>
+      <ogc:PropertyIsEqualTo>
+        <ogc:PropertyName>id</ogc:PropertyName>
+        <ogc:Literal>${id}</ogc:Literal>
+      </ogc:PropertyIsEqualTo>
+    </ogc:Filter>
+  </wfs:Update>
+</wfs:Transaction>`;
+
+      fetch('http://localhost:8080/geoserver/h_project/wfs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/xml' },
+        body: xml
+      })
+      .then(res => res.text())
+      .then(data => console.log('Commune updated:', data))
+      .catch(err => console.error('Error updating commune:', err));
+    }
+
+    function deleteCommune() {
+      const id = document.getElementById('deleteIDInput').value;
+
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<wfs:Transaction service="WFS" version="1.1.0"
+ xmlns:wfs="http://www.opengis.net/wfs"
+ xmlns:ogc="http://www.opengis.net/ogc"
+ xmlns:h_project="http://h_project.org">
+  <wfs:Delete typeName="h_project:communes">
+    <ogc:Filter>
+      <ogc:PropertyIsEqualTo>
+        <ogc:PropertyName>id</ogc:PropertyName>
+        <ogc:Literal>${id}</ogc:Literal>
+      </ogc:PropertyIsEqualTo>
+    </ogc:Filter>
+  </wfs:Delete>
+</wfs:Transaction>`;
+
+      fetch('http://localhost:8080/geoserver/h_project/wfs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/xml' },
+        body: xml
+      })
+      .then(res => res.text())
+      .then(data => console.log('Commune deleted:', data))
+      .catch(err => console.error('Error deleting commune:', err));
+    }
+
+    function searchCommune() {
+      const name = document.getElementById('searchNameInput').value;
+
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<wfs:GetFeature service="WFS" version="1.1.0"
+ xmlns:wfs="http://www.opengis.net/wfs"
+ xmlns:ogc="http://www.opengis.net/ogc"
+ xmlns:gml="http://www.opengis.net/gml"
+ xmlns:h_project="http://h_project.org">
+  <wfs:Query typeName="h_project:communes">
+    <ogc:Filter>
+      <ogc:PropertyIsEqualTo>
+        <ogc:PropertyName>name</ogc:PropertyName>
+        <ogc:Literal>${name}</ogc:Literal>
+      </ogc:PropertyIsEqualTo>
+    </ogc:Filter>
+  </wfs:Query>
+</wfs:GetFeature>`;
+
+      fetch('http://localhost:8080/geoserver/h_project/wfs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/xml' },
+        body: xml
+      })
+      .then(res => res.text())
+      .then(data => {
+        const parser = new DOMParser();
+        const xmlDoc = parser.parseFromString(data, "text/xml");
+        const coords = xmlDoc.getElementsByTagName("gml:coordinates")[0];
+        if (coords) {
+          const [lon, lat] = coords.textContent.trim().split(',').map(Number);
+          L.marker([lat, lon])
+            .addTo(map)
+            .bindPopup("Commune : " + name)
+            .openPopup();
+          map.setView([lat, lon], 10);
+        } else {
+          alert("Commune not found!");
+        }
+      })
+      .catch(err => console.error('Search error:', err));
+    }
+  </script>
+</body>
+</html>
